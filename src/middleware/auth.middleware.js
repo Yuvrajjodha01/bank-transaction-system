@@ -1,17 +1,28 @@
+
 const userModel = require("../models/user.model");
 const jwt = require("jsonwebtoken");
 const tokenBlackListModel = require("../models/blackList.model");
 
+// Extract token from request
+function getToken(req) {
+    const bearerToken = req.headers.authorization?.startsWith("Bearer ")
+        ? req.headers.authorization.split(" ")[1]
+        : null;
+
+    return bearerToken || req.cookies?.token;
+}
+
+// Verify JWT configuration
+function verifyJwtConfiguration() {
+    if (!process.env.JWT_SECRET) {
+        throw new Error("JWT_SECRET is not configured");
+    }
+}
+
 // Authentication middleware
 async function authMiddleware(req, res, next) {
     try {
-        // Prefer the Bearer token when testing through Insomnia.
-        // Fall back to the cookie if no Bearer token is provided.
-        const bearerToken = req.headers.authorization?.startsWith("Bearer ")
-            ? req.headers.authorization.split(" ")[1]
-            : null;
-
-        const token = bearerToken || req.cookies?.token;
+        const token = getToken(req);
 
         if (!token) {
             return res.status(401).json({
@@ -19,7 +30,9 @@ async function authMiddleware(req, res, next) {
             });
         }
 
-        // Check whether the token has been blacklisted
+        verifyJwtConfiguration();
+
+        // Check blacklist
         const isBlacklisted = await tokenBlackListModel.findOne({ token });
 
         if (isBlacklisted) {
@@ -28,22 +41,8 @@ async function authMiddleware(req, res, next) {
             });
         }
 
-        // Diagnostic logs (do not log the actual token)
-        console.log("SERVER TIME:", new Date().toISOString());
-
-        const decodedToken = jwt.decode(token);
-
-        console.log(
-            "TOKEN EXPIRY:",
-            decodedToken?.exp
-                ? new Date(decodedToken.exp * 1000).toISOString()
-                : "Invalid token"
-        );
-
         // Verify JWT
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-        console.log("JWT decoded successfully");
 
         // Find user
         const user = await userModel.findById(decoded.userId);
@@ -71,17 +70,15 @@ async function authMiddleware(req, res, next) {
 // System user authentication middleware
 async function authSystemUserMiddleware(req, res, next) {
     try {
-        const bearerToken = req.headers.authorization?.startsWith("Bearer ")
-            ? req.headers.authorization.split(" ")[1]
-            : null;
-
-        const token = bearerToken || req.cookies?.token;
+        const token = getToken(req);
 
         if (!token) {
             return res.status(401).json({
                 message: "Unauthorized access, token is missing"
             });
         }
+
+        verifyJwtConfiguration();
 
         // Check blacklist
         const isBlacklisted = await tokenBlackListModel.findOne({ token });
